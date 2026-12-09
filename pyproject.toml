@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mlx-voice-isolator"
+version = "0.1.0"
+description = "Pure Apple Silicon MLX port of Inworld Voice Isolator (48 kHz full-band offline & streaming voice isolation, zero PyTorch runtime)."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Vanch Ye" }]
+keywords = ["mlx", "apple-silicon", "voice-isolation", "denoising", "speech-enhancement", "48khz"]
+dependencies = [
+    "mlx>=0.31.0",
+    "numpy>=1.26.0",
+    "soundfile>=0.12.1",
+    "scipy>=1.11.0",
+    "huggingface-hub>=0.25.0",
+    "pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+mlx-voice-isolate = "mlx_voice_isolator.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mlx_voice_isolator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
