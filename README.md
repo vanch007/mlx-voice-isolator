@@ -46,3 +46,8 @@ python scripts/web_demo.py --port 7868
 - 15s Before/After/Residual X Video: `outputs/demo_before_after_15s.mp4`
 - X Post Copy Draft: `outputs/x_post_draft.md`
 - Benchmark Report: `outputs/benchmark_m3max.json`
+
+## Author
+
+- **X (Twitter)**: [@vanchYe](https://x.com/vanchYe) — Mac Local AI / Apple Silicon MLX benchmarks & ports
+- **GitHub**: [vanch007](https://github.com/vanch007)
