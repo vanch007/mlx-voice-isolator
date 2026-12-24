@@ -28,6 +28,7 @@ def main() -> None:
         help="Model name, hf:// spec, or local .safetensors path",
     )
     parser.add_argument("--mode", default="offline", choices=isolator_lib.MODES)
+    parser.add_argument("--policy", default=None, choices=isolator_lib.POLICIES, help="v1.5 policy: foreground, both, or vocals (stereo 2-stem)")
     parser.add_argument("--precision", default="fp32", choices=sorted(isolator_lib.PRECISIONS))
     parser.add_argument("--lookahead", type=int, default=2, help="Lookahead frames in streaming mode (0, 2, 4)")
     parser.add_argument("--subtype", default="PCM_16", choices=("PCM_16", "PCM_24", "FLOAT"))
@@ -38,16 +39,22 @@ def main() -> None:
         args.model,
         mode=args.mode,
         precision=args.precision,
+        policy=args.policy,
         lookahead_frames=args.lookahead if args.mode == "streaming" else 0,
     )
     load_s = time.perf_counter() - t0
 
-    wav, sr = audio_lib.load_audio(args.input)
-    dur_s = len(wav) / sr
+    is_stereo = args.policy == "vocals"
+    wav, sr = audio_lib.load_audio(args.input, stereo=is_stereo)
+    dur_s = wav.shape[-1] / sr
 
     mx.reset_peak_memory()
     t1 = time.perf_counter()
-    if args.residual:
+    if is_stereo:
+        voice, residual = vi.separate(wav, sr)
+        if not args.residual:
+            residual = None
+    elif args.residual:
         _, voice, residual = vi.isolate_with_residual(wav, sr)
     else:
         voice = vi.isolate(wav, sr)

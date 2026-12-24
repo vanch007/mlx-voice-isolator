@@ -22,6 +22,14 @@ MODELS = {
         "stage": 1,
         "description": "Voice Isolator v1 for live audio, 48 kHz: streaming only.",
     },
+    "voice-isolator-v1.5": {
+        "repo_id": "vanch007/inworld-voice-isolator-v1.5-mlx",
+        "filename": "denoiser_v15.safetensors",
+        "sha256": "1cd585365e4a1666c8ea6b016eaabf083bba4bf580ba97ef1f44965e0c890744",
+        "revision": "main",
+        "stage": 2,
+        "description": "Voice Isolator v1.5 (131M: foreground/both mono + stereo 2-stem vocals), 48 kHz offline.",
+    },
 }
 
 HF_SCHEME = "hf://"

@@ -8,6 +8,10 @@ import math
 TRANSFORMER = "transformer"
 MAMBA = "mamba"
 BLOCK_TYPES = (TRANSFORMER, MAMBA)
+FOREGROUND = "foreground"
+BOTH = "both"
+VOCALS = "vocals"
+SPEECH_POLICIES = (FOREGROUND, BOTH)
 EXCLUSIVE_AXES = ("both", "time", "band")
 DEFAULT_BAND_PLAN = (
     (100, 1000),
@@ -76,6 +80,12 @@ class VoiceIsolatorConfig:
     mode_film: bool = False
     attention_window_frames: int = 0
     offline_passes: int = 1
+    voice_policy_knob: bool = False
+    two_stem_vocals: bool = False
+    vocals_gated_branch: bool = False
+    vocals_refine_blocks: int = 0
+    stereo_cross_channel: bool = False
+    vocals_chunk_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "block_types", tuple(self.block_types))
@@ -137,6 +147,33 @@ class VoiceIsolatorConfig:
             raise ValueError("offline_passes must be a whole number >= 1.")
         if self.offline_passes > 1 and self.causal:
             raise ValueError("offline_passes > 1 needs a two-sided or dual-mode model.")
+        if self.voice_policy_knob and (self.causal or self.dual_mode or choices):
+            raise ValueError("voice_policy_knob needs a two-sided model without streaming positions.")
+        if self.two_stem_vocals != self.vocals_gated_branch:
+            raise ValueError("two_stem_vocals and vocals_gated_branch must be set together.")
+        if self.vocals_gated_branch and not self.voice_policy_knob:
+            raise ValueError("The vocals branch needs voice_policy_knob.")
+        if (
+            isinstance(self.vocals_refine_blocks, bool)
+            or not isinstance(self.vocals_refine_blocks, int)
+            or self.vocals_refine_blocks < 0
+        ):
+            raise ValueError("vocals_refine_blocks must be a whole number >= 0.")
+        if (
+            self.vocals_refine_blocks or self.stereo_cross_channel or self.vocals_chunk_seconds
+        ) and not self.vocals_gated_branch:
+            raise ValueError("vocals_refine_blocks, stereo_cross_channel and vocals_chunk_seconds need the vocals branch.")
+        if self.vocals_chunk_seconds and (
+            self.vocals_chunk_seconds * self.sample_rate < self.n_fft
+            or self.overlap_seconds > self.vocals_chunk_seconds / 2
+        ):
+            raise ValueError("vocals_chunk_seconds must cover one window and twice overlap_seconds.")
+
+    @property
+    def voice_policies(self) -> tuple[str, ...]:
+        if not self.voice_policy_knob:
+            return ()
+        return SPEECH_POLICIES + ((VOCALS,) if self.vocals_gated_branch else ())
 
     @classmethod
     def from_dict(cls, raw: dict) -> "VoiceIsolatorConfig":

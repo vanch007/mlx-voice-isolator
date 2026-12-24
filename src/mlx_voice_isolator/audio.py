@@ -58,9 +58,15 @@ def to_mono(audio: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(x, dtype=np.float32)
 
 
-def load_audio(path: str) -> tuple[np.ndarray, int]:
-    """Reads a soundfile-readable file as (mono float32 array [T], sample_rate)."""
+def load_audio(path: str, stereo: bool = False) -> tuple[np.ndarray, int]:
+    """Reads a soundfile-readable file as mono [T] or stereo [2, T] float32 array."""
     x, sr = sf.read(path, dtype="float32", always_2d=True)
+    if stereo:
+        if x.shape[1] == 1:
+            x = np.repeat(x, 2, axis=1)
+        elif x.shape[1] > 2:
+            x = x[:, :2]
+        return np.ascontiguousarray(x.T, dtype=np.float32), int(sr)
     return np.ascontiguousarray(x.mean(axis=1), dtype=np.float32), int(sr)
 
 
@@ -85,8 +91,10 @@ def save_audio(
     sample_rate: int,
     subtype: str = "PCM_16",
 ) -> None:
-    """Writes a mono waveform atomically, scaling down integer PCM peaks > 1.0."""
+    """Writes a mono [T] or multi-channel [C, T]/[T, C] waveform atomically."""
     y = np.asarray(wav, dtype=np.float32)
+    if y.ndim == 2 and y.shape[0] <= 8 and y.shape[0] < y.shape[1]:
+        y = y.T
     if subtype.startswith("PCM") and y.size:
         peak = float(np.max(np.abs(y)))
         if peak > 1.0:

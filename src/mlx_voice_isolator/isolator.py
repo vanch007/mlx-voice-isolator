@@ -14,6 +14,7 @@ from mlx_voice_isolator import streaming
 from mlx_voice_isolator import weights as weights_lib
 
 MODES = ("offline", "streaming")
+POLICIES = ("foreground", "both", "vocals")
 PRECISIONS = {"fp32": mx.float32, "fp16": mx.float16, "bf16": mx.bfloat16}
 DEFAULT_PRECISION = "fp32"
 STREAM_PIECE_SECONDS = 0.5
@@ -61,6 +62,7 @@ class VoiceIsolator:
         window_frames: int | None = None,
         crossfade_frames: int | None = None,
         offline_passes: int | None = None,
+        policy: str | None = None,
     ) -> None:
         if precision == "auto":
             precision = "fp32"
@@ -71,6 +73,16 @@ class VoiceIsolator:
         self.model = model
         self.precision = precision
         self.compute_dtype = PRECISIONS[precision]
+        if precision != "fp32" and hasattr(self.model, "cast_compute_weights"):
+            self.model.cast_compute_weights(self.compute_dtype)
+            self.model.invalidate_packed()
+            mx.eval(self.model.parameters())
+        self.policy = policy
+        if policy is not None:
+            if policy not in POLICIES:
+                raise ValueError(f"policy must be one of {POLICIES}, got {policy!r}.")
+            if hasattr(self.model, "set_policy"):
+                self.model.set_policy(policy)
         self.offline_passes = _passes(offline_passes, self.model.config, mode)
         if block_frames < 1:
             raise ValueError("block_frames must be at least 1.")
@@ -190,6 +202,42 @@ class VoiceIsolator:
             y = np.asarray(out_mx, dtype=np.float32)
         return self._finish(y, p, sample_rate, output_sample_rate)
 
+    def separate(
+        self,
+        audio: np.ndarray,
+        sample_rate: int,
+        output_sample_rate: int | None = None,
+        chunk_seconds: float | None = None,
+        overlap_seconds: float | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """2-stem separation (mono or stereo [2, T]/[T, 2]) for v1.5 vocals/accompaniment."""
+        x = np.asarray(audio, dtype=np.float32)
+        if x.ndim == 1:
+            x = np.stack([x, x], axis=0)
+        elif x.ndim == 2 and x.shape[0] > x.shape[1] and x.shape[1] <= 8:
+            x = x.T
+        if x.shape[0] == 1:
+            x = np.repeat(x, 2, axis=0)
+        elif x.shape[0] > 2:
+            x = x[:2]
+        n_in = x.shape[-1]
+        a = audio_lib.resample(x, sample_rate, self.sample_rate)
+        inp_mx = mx.array(a[None, :, :], dtype=mx.float32)
+        v_mx, r_mx = self.model.separate(
+            inp_mx,
+            chunk_seconds=chunk_seconds,
+            overlap_seconds=overlap_seconds,
+            compute_dtype=self.compute_dtype,
+        )
+        mx.eval(v_mx, r_mx)
+        out_sr = output_sample_rate or sample_rate
+        v_out = audio_lib.resample(audio_lib.fit_length(np.asarray(v_mx[0], dtype=np.float32), a.shape[-1]), self.sample_rate, out_sr)
+        r_out = audio_lib.resample(audio_lib.fit_length(np.asarray(r_mx[0], dtype=np.float32), a.shape[-1]), self.sample_rate, out_sr)
+        if out_sr == sample_rate:
+            v_out = audio_lib.fit_length(v_out, n_in)
+            r_out = audio_lib.fit_length(r_out, n_in)
+        return np.asarray(v_out, dtype=np.float32), np.asarray(r_out, dtype=np.float32)
+
     def isolate_with_residual(
         self,
         audio: np.ndarray,
@@ -198,7 +246,16 @@ class VoiceIsolator:
         chunk_seconds: float | None = None,
         overlap_seconds: float | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Returns (mono_input_at_out_sr, isolated_voice, residual_noise)."""
+        """Returns (input_at_out_sr, isolated_voice, residual_noise)."""
+        if self.policy == "vocals":
+            v_out, r_out = self.separate(
+                audio,
+                sample_rate,
+                output_sample_rate=output_sample_rate,
+                chunk_seconds=chunk_seconds,
+                overlap_seconds=overlap_seconds,
+            )
+            return np.asarray(audio, dtype=np.float32), v_out, r_out
         p = self._prepare(audio, sample_rate)
         voice_48k = self.isolate(
             p.a,
